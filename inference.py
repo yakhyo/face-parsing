@@ -1,15 +1,17 @@
-import os
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
+
 import argparse
 import logging
-from typing import List, Tuple, Optional
-from pathlib import Path
+import os
+from typing import List, Tuple
 
 import numpy as np
-from PIL import Image
-from tqdm import tqdm
-
 import torch
 import torchvision.transforms as transforms
+from PIL import Image
+from tqdm import tqdm
 
 from models.bisenet import BiSeNet
 from utils.common import vis_parsing_maps
@@ -186,10 +188,10 @@ def parse_args() -> argparse.Namespace:
         help='model name, i.e resnet18, resnet34',
     )
     parser.add_argument(
-        '--weight', type=str, default='./weights/resnet18.pt', help='path to trained model, i.e resnet18/34'
+        '--weight', type=str, default='./weights/resnet18_v2.pt', help='path to trained model, i.e resnet18/34'
     )
-    parser.add_argument('--input', type=str, default='./assets/images/', help='path to an image or a folder of images')
-    parser.add_argument('--output', type=str, default='./assets/results', help='path to save model outputs')
+    parser.add_argument('--input', type=str, default='./assets/inputs/', help='path to an image or a folder of images')
+    parser.add_argument('--output', type=str, default='./results', help='path to save model outputs')
 
     args = parser.parse_args()
 

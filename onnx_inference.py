@@ -1,4 +1,4 @@
-# Copyright 2025 Yakhyokhuja Valikhujaev
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
 # Author: Yakhyokhuja Valikhujaev
 # GitHub: https://github.com/yakhyo
 
@@ -136,8 +136,8 @@ def parse_args() -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description='Face Parsing ONNX Inference')
     parser.add_argument('--model', type=str, required=True, help='Path to ONNX model file')
-    parser.add_argument('--input', type=str, default='./assets/images/', help='Path to image or folder of images')
-    parser.add_argument('--output', type=str, default='./assets/results', help='Path to save results')
+    parser.add_argument('--input', type=str, default='./assets/inputs/', help='Path to image or folder of images')
+    parser.add_argument('--output', type=str, default='./results', help='Path to save results')
 
     args = parser.parse_args()
 

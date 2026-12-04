@@ -1,3 +1,7 @@
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
+
 import argparse
 
 import torch
@@ -35,10 +39,10 @@ def torch2onnx_export(params):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description='Face parsing inference')
+    parser = argparse.ArgumentParser(description='Export a face parsing model to ONNX')
     parser.add_argument('--model', type=str, default='resnet18', help='model name, i.e resnet18, resnet34')
     parser.add_argument(
-        '--weight', type=str, default='./weights/resnet18.pt', help='path to trained model, i.e resnet18/34'
+        '--weight', type=str, default='./weights/resnet18_v2.pt', help='path to trained model, i.e resnet18/34'
     )
 
     return parser.parse_args()

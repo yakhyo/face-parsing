@@ -1,16 +1,14 @@
-"""
-Author: Yakhyokhuja Valikhujaev
-Date: 2024-08-07
-Description: BiSeNet Model Implementation
-Copyright (c) 2024 Yakhyokhuja Valikhujaev. All rights reserved.
-"""
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
+
+from typing import Optional, Tuple, Union
 
 import torch
-from torch import nn, Tensor
 import torch.nn.functional as F
+from torch import Tensor, nn
 
 from models.resnet import resnet18, resnet34
-from typing import Union, Optional, Tuple
 
 
 class ConvBNReLU(nn.Module):
@@ -111,7 +109,7 @@ class ContextPath(nn.Module):
         elif backbone_name == 'resnet34':
             self.backbone = resnet34()
         else:
-            raise Exception(f'Available backbone modules: resnet18, resnet34')
+            raise Exception('Available backbone modules: resnet18, resnet34')
 
         self.arm16 = AttentionRefinementModule(in_channels=256, out_channels=128)
         self.arm32 = AttentionRefinementModule(in_channels=512, out_channels=128)

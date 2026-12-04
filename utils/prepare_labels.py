@@ -1,9 +1,14 @@
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
+
+import multiprocessing
 import os
+
 import cv2
 import numpy as np
 from PIL import Image
 from tqdm import tqdm
-import multiprocessing
 
 face_sep_mask = './Datasets/CelebAMask-HQ-mask-anno'  # specify the path
 mask_path = './Datasets/CelebAMask-HQ/mask'  # specify the path to save result masks

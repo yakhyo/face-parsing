@@ -1,12 +1,16 @@
-import os
-import time
-import torch
-import random
-import numpy as np
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
 
+import os
+import random
+import time
+
+import numpy as np
+import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
 from torch.optim.lr_scheduler import PolynomialLR
+from torch.utils.data import DataLoader
 
 from models.bisenet import BiSeNet
 from utils.dataset import CelebAMaskHQ
@@ -45,6 +49,10 @@ def parse_args():
     # Train loop
     parser.add_argument('--print-freq', type=int, default=50, help='Print frequency during training')
     parser.add_argument('--resume', action='store_true', help='Resume training from checkpoint')
+    parser.add_argument('--output-dir', type=str, default='./runs', help='Folder for checkpoints and the final model')
+    parser.add_argument(
+        '--init-weights', type=str, default=None, help='Start from these model weights (.pt), e.g. to fine-tune'
+    )
 
     args = parser.parse_args()
     return args
@@ -106,8 +114,16 @@ def train_one_epoch(model, criterion, optimizer, data_loader, lr_scheduler, devi
 
 
 def main(params):
+    os.makedirs(params.output_dir, exist_ok=True)
+    ckpt_path = os.path.join(params.output_dir, f'{params.backbone}.ckpt')
+    final_path = os.path.join(params.output_dir, f'{params.backbone}.pt')
+    if os.path.exists(final_path) and not params.resume:
+        raise SystemExit(f'{final_path} already exists, choose another --output-dir so it is not overwritten')
+
     random_seed()
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    device = torch.device(
+        'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
+    )
 
     images_dir = os.path.join(params.data_root, 'CelebA-HQ-img')
     labels_dir = os.path.join(params.data_root, 'mask')
@@ -124,6 +140,8 @@ def main(params):
 
     # model
     model = BiSeNet(num_classes=params.num_classes, backbone_name=params.backbone)
+    if params.init_weights:
+        model.load_state_dict(torch.load(params.init_weights, map_location='cpu', weights_only=True))
     model.to(device)
 
     n_min = params.batch_size * params.image_size[0] * params.image_size[1] // 16
@@ -141,7 +159,7 @@ def main(params):
     )
     start_epoch = 0
     if params.resume:
-        checkpoint = torch.load(f'./weights/{params.backbone}.ckpt', map_location='cpu', weights_only=True)
+        checkpoint = torch.load(ckpt_path, map_location='cpu', weights_only=True)
         model.load_state_dict(checkpoint['model'])
         optimizer.load_state_dict(checkpoint['optimizer'])
         lr_scheduler.load_state_dict(checkpoint['lr_scheduler'])
@@ -158,11 +176,11 @@ def main(params):
             'lr_scheduler': lr_scheduler.state_dict(),
             'epoch': epoch,
         }
-        torch.save(ckpt, f'./weights/{params.backbone}.ckpt')
+        torch.save(ckpt, ckpt_path)
 
     #  save final model
     state = model.state_dict()
-    torch.save(state, f'./weights/{params.backbone}.pt')
+    torch.save(state, final_path)
 
 
 if __name__ == '__main__':

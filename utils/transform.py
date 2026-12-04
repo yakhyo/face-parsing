@@ -1,4 +1,9 @@
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
+
 import random
+
 import numpy as np
 from PIL import Image, ImageEnhance
 from torchvision.transforms import functional as F

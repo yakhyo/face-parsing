@@ -1,8 +1,13 @@
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
+
 import os
+
 import numpy as np
 from PIL import Image
-
 from torch.utils.data import Dataset
+
 from utils.transform import DefaultTransform
 
 

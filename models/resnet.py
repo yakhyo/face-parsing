@@ -1,6 +1,11 @@
-from torch import nn, Tensor
+# Copyright 2024-2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
+
+from typing import Any, Callable, List, Optional, Tuple, Type
+
+from torch import Tensor, nn
 from torchvision.models import ResNet18_Weights, ResNet34_Weights
-from typing import Any, Callable, List, Optional, Type, Tuple
 
 
 def conv3x3(in_channels: int, out_channels: int, stride: int = 1, groups: int = 1, dilation: int = 1) -> nn.Conv2d:
