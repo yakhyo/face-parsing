@@ -6,13 +6,13 @@ import argparse
 
 import torch
 
-from models.bisenet import BiSeNet
+from models import MODELS, build_model
 
 
 def torch2onnx_export(params):
     num_classes = 19
 
-    model = BiSeNet(num_classes, backbone_name=params.model)
+    model = build_model(params.model, num_classes)
     model.load_state_dict(torch.load(params.weight, map_location='cpu'))
     model.eval()
 
@@ -40,9 +40,15 @@ def torch2onnx_export(params):
 
 def parse_args():
     parser = argparse.ArgumentParser(description='Export a face parsing model to ONNX')
-    parser.add_argument('--model', type=str, default='resnet18', help='model name, i.e resnet18, resnet34')
     parser.add_argument(
-        '--weight', type=str, default='./weights/resnet18_v2.pt', help='path to trained model, i.e resnet18/34'
+        '--model',
+        type=str,
+        default='resnet18',
+        choices=MODELS,
+        help='model name, i.e resnet18, resnet34, segformer_b0, segformer_b1, segformer_b2',
+    )
+    parser.add_argument(
+        '--weight', type=str, default='./weights/resnet18_v2.pt', help='path to the trained weights of --model'
     )
 
     return parser.parse_args()

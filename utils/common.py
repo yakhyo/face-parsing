@@ -2,8 +2,12 @@
 # Author: Yakhyokhuja Valikhujaev
 # GitHub: https://github.com/yakhyo
 
+import os
+
 import cv2
 import numpy as np
+import torch
+import torch.distributed as dist
 
 ATTRIBUTES = [
     'skin',
@@ -76,3 +80,41 @@ def vis_parsing_maps(image, segmentation_mask, save_image=False, save_path='resu
         cv2.imwrite(save_path, blended_image, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
 
     return blended_image
+
+
+def init_distributed_mode(args):
+    """
+    Start the process group when launched with torchrun (it sets RANK, WORLD_SIZE and LOCAL_RANK), else fall back
+    to a single process. Sets args.distributed, args.rank, args.world_size and args.local_rank.
+    """
+    if 'RANK' in os.environ and 'WORLD_SIZE' in os.environ:
+        args.rank = int(os.environ['RANK'])
+        args.world_size = int(os.environ['WORLD_SIZE'])
+        args.local_rank = int(os.environ['LOCAL_RANK'])
+        args.distributed = True
+        torch.cuda.set_device(args.local_rank)
+        dist.init_process_group(backend='nccl', init_method='env://', device_id=torch.device('cuda', args.local_rank))
+    else:
+        args.rank, args.world_size, args.local_rank, args.distributed = 0, 1, 0, False
+
+
+def is_dist_avail_and_initialized():
+    return dist.is_available() and dist.is_initialized()
+
+
+def is_main_process():
+    return not is_dist_avail_and_initialized() or dist.get_rank() == 0
+
+
+def save_on_master(*args, **kwargs):
+    if is_main_process():
+        torch.save(*args, **kwargs)
+
+
+def reduce_tensor(tensor):
+    """Mean of a tensor over all GPUs; the tensor itself without distributed training."""
+    if not is_dist_avail_and_initialized():
+        return tensor
+    tensor = tensor.clone()
+    dist.all_reduce(tensor.div_(dist.get_world_size()), op=dist.ReduceOp.SUM)
+    return tensor

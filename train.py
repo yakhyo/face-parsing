@@ -2,20 +2,29 @@
 # Author: Yakhyokhuja Valikhujaev
 # GitHub: https://github.com/yakhyo
 
+import logging
 import os
 import random
+import sys
 import time
 
 import numpy as np
 import torch
+import torch.distributed as dist
 import torch.nn as nn
+from torch.nn.parallel import DistributedDataParallel
 from torch.optim.lr_scheduler import PolynomialLR
 from torch.utils.data import DataLoader
+from torch.utils.data.distributed import DistributedSampler
 
-from models.bisenet import BiSeNet
+from config import get_config
+from models import MODELS, build_model
+from utils.common import init_distributed_mode, reduce_tensor, save_on_master
 from utils.dataset import CelebAMaskHQ
 from utils.loss import OhemLossWrapper
 from utils.transform import TrainTransform
+
+logger = logging.getLogger('train')
 
 
 def parse_args():
@@ -23,28 +32,18 @@ def parse_args():
 
     parser = argparse.ArgumentParser(description='Argument Parser for Training Configuration')
 
-    # Dataset
-    parser.add_argument('--num-classes', type=int, default=19, help='Number of classes in the dataset')
-    parser.add_argument('--batch-size', type=int, default=8, help='Batch size for training')
-    parser.add_argument('--num-workers', type=int, default=12, help='Number of workers for data loading')
-    parser.add_argument('--image-size', type=int, nargs=2, default=[448, 448], help='Size of input images')
+    parser.add_argument(
+        '--backbone', type=str, default='resnet18', choices=MODELS, help='Model to train, with its recipe in config.py'
+    )
     parser.add_argument(
         '--data-root', type=str, default='/mnt/d/Datasets/CelebAMask-HQ/', help='Root directory of the dataset'
     )
+    parser.add_argument('--num-workers', type=int, default=12, help='Number of workers for data loading')
 
-    # Optimizer
-    parser.add_argument('--momentum', type=float, default=0.9, help='Momentum for optimizer')
-    parser.add_argument('--weight-decay', type=float, default=5e-4, help='Weight decay for optimizer')
-    parser.add_argument('--lr-start', type=float, default=1e-2, help='Initial learning rate')
-    parser.add_argument('--max-iter', type=int, default=80000, help='Maximum number of iterations')
-    parser.add_argument('--power', type=float, default=0.9, help='Power for learning rate policy')
-    parser.add_argument('--lr-warmup-epochs', type=int, default=1, help='Number of warmup epochs')
-    parser.add_argument('--warmup-start-lr', type=float, default=1e-5, help='Warmup starting learning rate')
-    parser.add_argument('--score-thres', type=float, default=0.7, help='Score threshold')
-
-    # Training loop
-    parser.add_argument('--epochs', type=int, default=100, help='Number of epochs for training')
-    parser.add_argument('--backbone', type=str, default='resnet18', help='Backbone architecture')
+    # Override the config
+    parser.add_argument('--batch-size', type=int, default=None, help="Batch size over all GPUs, default: the config's")
+    parser.add_argument('--epochs', type=int, default=None, help="Number of epochs, default: the config's")
+    parser.add_argument('--lr-start', type=float, default=None, help="Initial learning rate, default: the config's")
 
     # Train loop
     parser.add_argument('--print-freq', type=int, default=50, help='Print frequency during training')
@@ -78,6 +77,16 @@ def add_weight_decay(model, weight_decay=1e-5):
     return [{'params': no_decay, 'weight_decay': 0.0}, {'params': decay, 'weight_decay': weight_decay}]
 
 
+def setup_logging(output_dir):
+    """Log to the console and to output_dir/train.log"""
+    formatter = logging.Formatter('%(asctime)s - %(message)s', datefmt='%Y-%m-%d %H:%M:%S')
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    for handler in (logging.StreamHandler(sys.stdout), logging.FileHandler(os.path.join(output_dir, 'train.log'))):
+        handler.setFormatter(formatter)
+        logger.addHandler(handler)
+
+
 def train_one_epoch(model, criterion, optimizer, data_loader, lr_scheduler, device, epoch, print_freq, scaler=None):
     model.train()
     batch_loss = []
@@ -100,63 +109,82 @@ def train_one_epoch(model, criterion, optimizer, data_loader, lr_scheduler, devi
             optimizer.step()
 
         lr_scheduler.step()
+        loss = reduce_tensor(loss.detach())
         batch_loss.append(loss.item())
 
         if (batch_idx + 1) % print_freq == 0:
             lr = optimizer.param_groups[0]['lr']
-            print(
+            logger.info(
                 f'Train: [{epoch:>3d}][{batch_idx + 1:>4d}/{len(data_loader)}] '
                 f'Loss: {loss.item():.4f}  '
                 f'Time: {(time.time() - start_time):.3f}s '
                 f'LR: {lr:.7f} '
             )
-    print(f'Avg batch loss: {np.mean(batch_loss):.7f}')
+    logger.info(f'Avg batch loss: {np.mean(batch_loss):.7f}')
 
 
 def main(params):
+    init_distributed_mode(params)
     os.makedirs(params.output_dir, exist_ok=True)
     ckpt_path = os.path.join(params.output_dir, f'{params.backbone}.ckpt')
     final_path = os.path.join(params.output_dir, f'{params.backbone}.pt')
     if os.path.exists(final_path) and not params.resume:
         raise SystemExit(f'{final_path} already exists, choose another --output-dir so it is not overwritten')
 
-    random_seed()
-    device = torch.device(
-        'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
-    )
+    cfg = dict(get_config(params.backbone))
+    cfg['batch_size'] = params.batch_size or cfg['batch_size']
+    cfg['epochs'] = params.epochs or cfg['epochs']
+    cfg['lr'] = params.lr_start or cfg['lr']
+
+    if params.rank == 0:
+        setup_logging(params.output_dir)
+    logger.info(f'Arguments: {vars(params)}')
+    logger.info(f'Config: {cfg}')
+
+    random_seed(42 + params.rank)  # different augmentation per GPU
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
     images_dir = os.path.join(params.data_root, 'CelebA-HQ-img')
     labels_dir = os.path.join(params.data_root, 'mask')
 
-    dataset = CelebAMaskHQ(images_dir, labels_dir, transform=TrainTransform(image_size=params.image_size))
+    dataset = CelebAMaskHQ(images_dir, labels_dir, transform=TrainTransform(image_size=cfg['image_size']))
+    batch_size = cfg['batch_size'] // params.world_size
+    sampler = DistributedSampler(dataset, shuffle=True, drop_last=True) if params.distributed else None
     data_loader = DataLoader(
         dataset,
-        batch_size=params.batch_size,
-        shuffle=True,
+        batch_size=batch_size,
+        shuffle=sampler is None,
+        sampler=sampler,
         num_workers=params.num_workers,
         pin_memory=True,
         drop_last=True,
     )
 
     # model
-    model = BiSeNet(num_classes=params.num_classes, backbone_name=params.backbone)
+    model = build_model(params.backbone, cfg['num_classes'], pretrained=not (params.init_weights or params.resume))
     if params.init_weights:
         model.load_state_dict(torch.load(params.init_weights, map_location='cpu', weights_only=True))
+    if params.distributed:
+        model = nn.SyncBatchNorm.convert_sync_batchnorm(model)
     model.to(device)
 
-    n_min = params.batch_size * params.image_size[0] * params.image_size[1] // 16
-    criterion = OhemLossWrapper(thresh=params.score_thres, min_kept=n_min)
+    n_min = batch_size * cfg['image_size'][0] * cfg['image_size'][1] // 16
+    criterion = OhemLossWrapper(thresh=cfg['score_thres'], min_kept=n_min)
 
     # optimizer
-    parameters = add_weight_decay(model, params.weight_decay)
-    optimizer = torch.optim.SGD(
-        parameters, lr=params.lr_start, momentum=params.momentum, weight_decay=params.weight_decay
-    )
+    if cfg['optimizer'] == 'adamw':  # SegFormer: AdamW with the decoder at a higher learning rate
+        parameters = add_weight_decay(model.encoder, cfg['weight_decay'])
+        decoder = add_weight_decay(model.decoder, cfg['weight_decay'])
+        parameters += [{**group, 'lr': cfg['lr'] * cfg['decoder_lr_mult']} for group in decoder]
+        optimizer = torch.optim.AdamW(parameters, lr=cfg['lr'], weight_decay=cfg['weight_decay'])
+    else:
+        parameters = add_weight_decay(model, cfg['weight_decay'])
+        optimizer = torch.optim.SGD(
+            parameters, lr=cfg['lr'], momentum=cfg['momentum'], weight_decay=cfg['weight_decay']
+        )
 
     iters_per_epoch = len(data_loader)
-    lr_scheduler = PolynomialLR(
-        optimizer, total_iters=iters_per_epoch * (params.epochs - params.lr_warmup_epochs), power=params.power
-    )
+    lr_scheduler = PolynomialLR(optimizer, total_iters=iters_per_epoch * cfg['epochs'], power=cfg['power'])
     start_epoch = 0
     if params.resume:
         checkpoint = torch.load(ckpt_path, map_location='cpu', weights_only=True)
@@ -165,24 +193,32 @@ def main(params):
         lr_scheduler.load_state_dict(checkpoint['lr_scheduler'])
         start_epoch = checkpoint['epoch'] + 1
 
-    for epoch in range(start_epoch, params.epochs):
+    model_without_ddp = model
+    if params.distributed:
+        model = DistributedDataParallel(model, device_ids=[params.local_rank])
+
+    for epoch in range(start_epoch, cfg['epochs']):
+        if params.distributed:
+            sampler.set_epoch(epoch)
         train_one_epoch(
             model, criterion, optimizer, data_loader, lr_scheduler, device, epoch, params.print_freq, scaler=None
         )
 
         ckpt = {
-            'model': model.state_dict(),
+            'model': model_without_ddp.state_dict(),
             'optimizer': optimizer.state_dict(),
             'lr_scheduler': lr_scheduler.state_dict(),
             'epoch': epoch,
         }
-        torch.save(ckpt, ckpt_path)
+        save_on_master(ckpt, ckpt_path)
 
     #  save final model
-    state = model.state_dict()
-    torch.save(state, final_path)
+    save_on_master(model_without_ddp.state_dict(), final_path)
+    if params.distributed:
+        dist.destroy_process_group()
 
 
 if __name__ == '__main__':
     args = parse_args()
     main(args)
+ 

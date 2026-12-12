@@ -28,6 +28,10 @@ class OhemLossWrapper:
         self.loss = OhemCELoss(thresh=thresh, min_kept=min_kept)
 
     def __call__(self, output, labels):
+        # SegFormer has one output, BiSeNet three
+        if isinstance(output, torch.Tensor):
+            return self.loss(output, labels)
+
         out, out16, out32 = output
 
         loss1 = self.loss(out, labels)

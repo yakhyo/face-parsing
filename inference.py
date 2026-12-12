@@ -13,7 +13,7 @@ import torchvision.transforms as transforms
 from PIL import Image
 from tqdm import tqdm
 
-from models.bisenet import BiSeNet
+from models import MODELS, build_model
 from utils.common import vis_parsing_maps
 
 # Set up logging
@@ -52,10 +52,10 @@ def prepare_image(image: Image.Image, input_size: Tuple[int, int] = (512, 512)) 
 
 def load_model(model_name: str, num_classes: int, weight_path: str, device: torch.device) -> torch.nn.Module:
     """
-    Load and initialize the BiSeNet model.
+    Load and initialize a face parsing model.
 
     Args:
-        model_name: Name of the backbone model (e.g., "resnet18")
+        model_name: Name of the model (e.g., "resnet18", "segformer_b0")
         num_classes: Number of segmentation classes
         weight_path: Path to the model weights file
         device: Device to load the model onto
@@ -63,7 +63,7 @@ def load_model(model_name: str, num_classes: int, weight_path: str, device: torc
     Returns:
         torch.nn.Module: Initialized and loaded model
     """
-    model = BiSeNet(num_classes, backbone_name=model_name)
+    model = build_model(model_name, num_classes)
     model.to(device)
 
     if os.path.exists(weight_path):
@@ -142,7 +142,9 @@ def inference(params: argparse.Namespace) -> None:
             image_batch = prepare_image(image).to(device)
 
             # Run inference
-            output = model(image_batch)[0]  # feat_out, feat_out16, feat_out32 -> use feat_out for inference only
+            output = model(image_batch)
+            if isinstance(output, tuple):  # BiSeNet: feat_out, feat_out16, feat_out32 -> use feat_out only
+                output = output[0]
             predicted_mask = output.squeeze(0).cpu().numpy().argmax(0)
 
             # Convert mask to PIL Image for resizing
@@ -184,11 +186,11 @@ def parse_args() -> argparse.Namespace:
         '--model',
         type=str,
         default='resnet18',
-        choices=['resnet18', 'resnet34'],
-        help='model name, i.e resnet18, resnet34',
+        choices=MODELS,
+        help='model name, i.e resnet18, resnet34, segformer_b0, segformer_b1, segformer_b2',
     )
     parser.add_argument(
-        '--weight', type=str, default='./weights/resnet18_v2.pt', help='path to trained model, i.e resnet18/34'
+        '--weight', type=str, default='./weights/resnet18_v2.pt', help='path to the trained weights of --model'
     )
     parser.add_argument('--input', type=str, default='./assets/inputs/', help='path to an image or a folder of images')
     parser.add_argument('--output', type=str, default='./results', help='path to save model outputs')
