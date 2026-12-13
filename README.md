@@ -8,7 +8,7 @@
 
 
 > [!NOTE]
-> **December 2026:** v2 weights label left and right brows, eyes and ears correctly. See [Download weights](#download-weights-click-to-download).
+> **December 2026:** v2 weights label left and right brows, eyes and ears correctly, and SegFormer-B0 and SegFormer-B2 weights are released. See [Download weights](#download-weights-click-to-download).
 
 > [!TIP]  
 > The models and functionality in this repository are **integrated into [UniFace](https://github.com/yakhyo/uniface)** — an all-in-one face analysis library.  
@@ -21,50 +21,22 @@
 
 This is a face parsing model for high-precision facial feature segmentation based on [BiSeNet: Bilateral Segmentation Network for Real-time Semantic Segmentation](https://arxiv.org/abs/1808.00897). This model accurately segments various facial components such as the eyes, nose, mouth, and the contour of the face from images. This repo provides a different training & inference code and new backbone model has been added.
 
+The repo also trains and releases [SegFormer](https://arxiv.org/abs/2105.15203) B0 and B2 for face parsing. SegFormer-B2 is the most accurate model here, and SegFormer-B0 is smaller than both ResNets and still more accurate, see [Model Performance](#model-performance).
+
 <div align="center">
-  <img src="assets/results/slideshow.avif" width="100%" alt="Five portraits, one after another, each shown next to its BiSeNet ResNet-34 face parsing result">
+  <img src="assets/results/slideshow_segformer_b2.avif" width="100%" alt="Five portraits, one after another, each shown next to its SegFormer-B2 face parsing result">
+  <img src="assets/results/slideshow_segformer_b0.avif" width="100%" alt="Five portraits, one after another, each shown next to its SegFormer-B0 face parsing result">
 </div>
 
 <details>
-<summary>The same portraits with ResNet18</summary>
+<summary>The same portraits with BiSeNet ResNet34 and ResNet18</summary>
 <br>
 
+<img src="assets/results/slideshow.avif" width="100%" alt="Five portraits, one after another, each shown next to its BiSeNet ResNet-34 face parsing result">
 <img src="assets/results/slideshow_resnet18.avif" width="100%" alt="Five portraits, one after another, each shown next to its BiSeNet ResNet-18 face parsing result">
 </details>
 
-<table>
-  <tr>
-    <td style="text-align: left;"><p>Input Images</p></td>
-    <td style="text-align: center;"><img src="./assets/inputs/woman_red_hair.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/inputs/man_glasses.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/inputs/woman_earrings.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/inputs/man_beard.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/inputs/woman_curly_hair.jpg" width="160"></td>
-  </tr>
-  <tr>
-    <td style="text-align: left;"><p>ResNet34</p></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet34/woman_red_hair.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet34/man_glasses.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet34/woman_earrings.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet34/man_beard.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet34/woman_curly_hair.jpg" width="160"></td>
-  </tr>
-  <tr>
-    <td style="text-align: left;"><p>ResNet18</p></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet18/woman_red_hair.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet18/man_glasses.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet18/woman_earrings.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet18/man_beard.jpg" width="160"></td>
-    <td style="text-align: center;"><img src="./assets/results/resnet18/woman_curly_hair.jpg" width="160"></td>
-  </tr>
-</table>
-
-## Project Description
-
-Face parsing model segments facial features with remarkable accuracy, making it ideal for applications in digital
-makeup, augmented reality, facial recognition, and emotion detection. The model processes input images and outputs a
-detailed mask that highlights individual facial components, distinguishing between skin, hair, eyes, and other key
-facial landmarks.
+<img src="assets/results/bisenet_vs_segformer.jpg" width="100%" alt="Five portraits parsed by BiSeNet ResNet18 v2, ResNet34 v2, SegFormer-B0 and SegFormer-B2">
 
 ## Installation
 
@@ -78,7 +50,7 @@ pip install -r requirements.txt
 
 ## Dataset
 
-The models are trained on [CelebAMask-HQ](https://github.com/switchablenorms/CelebAMask-HQ): 30,000 face images with hand-drawn masks for 18 face parts. CelebAMask-HQ is for non-commercial research purposes only, and the released weights were trained on it, so check its terms before using them commercially.
+The models are trained on [CelebAMask-HQ](https://github.com/switchablenorms/CelebAMask-HQ): 30,000 face images with hand-drawn masks for 18 face parts.
 
 After downloading and unzipping it, build one label map per image with `utils/prepare_labels.py`. Set the two paths at the top of that file first:
 
@@ -116,30 +88,62 @@ Left and right are the person's own: the left eye (4) is the one on the right si
 
 ## Model Performance
 
-| Model    | Parameters | PyTorch (.pt) | ONNX  |
-| -------- | ---------- | ------------- | ----- |
-| ResNet18 | 13.8M      | 55 MB         | 53 MB |
-| ResNet34 | 23.9M      | 96 MB         | 94 MB |
+| Model         | Parameters | PyTorch (.pt) | ONNX   | LaPa F1 |
+| ------------- | ---------- | ------------- | ------ | ------- |
+| ResNet18 (v2) | 13.3M      | 53 MB         | 53 MB  | 74.7    |
+| ResNet34 (v2) | 23.4M      | 94 MB         | 94 MB  | 75.0    |
+| SegFormer-B0  | 3.7M       | 15 MB         | 16 MB  | 75.9    |
+| SegFormer-B2  | 27.4M      | 110 MB        | 111 MB | 77.8    |
+
+LaPa F1 is the mean F1 over brows, eyes, nose, lips and mouth on the 2,000 LaPa test images, which none of the models was trained on (see [LaPa Evaluation](#lapa-evaluation)).
+
+<details>
+<summary>More LaPa results: v1 and v2, F1 per face part, sample predictions</summary>
+<br>
+
+v1 scores lower only because it mixes up left and right.
+
+<img src="assets/results/lapa_f1.png" width="100%" alt="Bar chart of mean F1 on LaPa: ResNet18 v1 69.7, v2 74.7; ResNet34 v1 67.7, v2 75.0; SegFormer-B0 75.9, SegFormer-B2 77.8">
+<img src="assets/results/lapa_f1_per_part.png" width="100%" alt="Heatmap of F1 on LaPa for each face part and model: v1 scores 52 to 66 on the left and right brows and eyes, where v2 and SegFormer score 70 to 75; nose, lips and mouth are close for all models">
+<img src="assets/results/lapa_samples.jpg" width="100%" alt="Five LaPa test images with the LaPa label and the predictions of ResNet18 v2, ResNet34 v2, SegFormer-B0 and SegFormer-B2">
+</details>
 
 ## Usage
 
 #### Download weights (click to download):
 
-| Model | Version | PT | ONNX |
-| ----- | ------- | -- | ---- |
-| ResNet18 | v2 (recommended) | [resnet18_v2.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.pt) | [resnet18_v2.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx) |
-| ResNet34 | v2 (recommended) | [resnet34_v2.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet34_v2.pt) | [resnet34_v2.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet34_v2.onnx) |
-| ResNet18 | v1 | [resnet18.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18.pt) | [resnet18.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18.onnx) |
-| ResNet34 | v1 | [resnet34.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet34.pt) | [resnet34.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet34.onnx) |
+| Model | PT | ONNX |
+| ----- | -- | ---- |
+| SegFormer-B2 | [segformer_b2.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/segformer_b2.pt) | [segformer_b2.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/segformer_b2.onnx) |
+| SegFormer-B0 | [segformer_b0.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/segformer_b0.pt) | [segformer_b0.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/segformer_b0.onnx) |
+| ResNet18 | [resnet18_v2.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.pt) | [resnet18_v2.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx) |
+| ResNet34 | [resnet34_v2.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet34_v2.pt) | [resnet34_v2.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet34_v2.onnx) |
 
-The v2 weights (December 2026) are the v1 ResNet18 and ResNet34 weights, each fine-tuned for two epochs with the corrected horizontal-flip augmentation from [#4](https://github.com/yakhyo/face-parsing/pull/4). v1 was trained before that fix and often labels both brows, both eyes or both ears as the left one. v2 labels each side correctly and scores the same on the other classes. The animation below shows ResNet34, with ResNet18 under it.
+Or download the one you need into `weights/`:
 
-<img src="assets/results/compare.avif" width="100%" alt="BiSeNet ResNet-34 face parsing, v1 and v2 side by side on five portraits: v1 gives both eyes, brows and ears the left colour, v2 gives each side its own">
+```bash
+wget -P weights https://github.com/yakhyo/face-parsing/releases/download/weights/segformer_b2.pt
+```
 
 <details>
-<summary>ResNet18, v1 and v2</summary>
+<summary>v1 weights (older, not recommended)</summary>
 <br>
 
+| Model | PT | ONNX |
+| ----- | -- | ---- |
+| ResNet18 v1 | [resnet18.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18.pt) | [resnet18.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18.onnx) |
+| ResNet34 v1 | [resnet34.pt](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet34.pt) | [resnet34.onnx](https://github.com/yakhyo/face-parsing/releases/download/weights/resnet34.onnx) |
+
+v1 stays in the release so existing links and older UniFace versions keep working. Use v2 for anything new.
+</details>
+
+The v2 ResNet weights (December 2026) are v1 fine-tuned with the corrected horizontal flip from [#4](https://github.com/yakhyo/face-parsing/pull/4): v1 often labels both brows, both eyes or both ears as the left one, v2 labels each side correctly.
+
+<details>
+<summary>v1 and v2 side by side (ResNet34, then ResNet18)</summary>
+<br>
+
+<img src="assets/results/compare.avif" width="100%" alt="BiSeNet ResNet-34 face parsing, v1 and v2 side by side on five portraits: v1 gives both eyes, brows and ears the left colour, v2 gives each side its own">
 <img src="assets/results/compare_resnet18.avif" width="100%" alt="BiSeNet ResNet-18 face parsing, v1 and v2 side by side on five portraits: v1 gives both eyes, brows and ears the left colour, v2 gives each side its own">
 </details>
 
@@ -147,175 +151,75 @@ The v2 weights (December 2026) are the v1 ResNet18 and ResNet34 weights, each fi
 
 Before training, make sure you have prepared your dataset according to the [Dataset](#dataset) section.
 
-<details>
-<summary>Training arguments</summary>
-
-```
-usage: train.py [-h] [--num-classes NUM_CLASSES] [--batch-size BATCH_SIZE]
-                [--num-workers NUM_WORKERS] [--image-size IMAGE_SIZE IMAGE_SIZE]
-                [--data-root DATA_ROOT] [--momentum MOMENTUM] [--weight-decay WEIGHT_DECAY]
-                [--lr-start LR_START] [--max-iter MAX_ITER] [--power POWER]
-                [--lr-warmup-epochs LR_WARMUP_EPOCHS] [--warmup-start-lr WARMUP_START_LR]
-                [--score-thres SCORE_THRES] [--epochs EPOCHS] [--backbone BACKBONE]
-                [--print-freq PRINT_FREQ] [--resume] [--output-dir OUTPUT_DIR]
-                [--init-weights INIT_WEIGHTS]
-
-Argument Parser for Training Configuration
-
-options:
-  -h, --help            show this help message and exit
-  --num-classes NUM_CLASSES
-                        Number of classes in the dataset (default: 19)
-  --batch-size BATCH_SIZE
-                        Batch size for training (default: 8)
-  --num-workers NUM_WORKERS
-                        Number of workers for data loading (default: 12)
-  --image-size IMAGE_SIZE IMAGE_SIZE
-                        Size of input images (default: [448, 448])
-  --data-root DATA_ROOT
-                        Root directory of the dataset (default: /mnt/d/Datasets/CelebAMask-HQ/)
-  --momentum MOMENTUM   Momentum for optimizer (default: 0.9)
-  --weight-decay WEIGHT_DECAY
-                        Weight decay for optimizer (default: 0.0005)
-  --lr-start LR_START   Initial learning rate (default: 0.01)
-  --max-iter MAX_ITER   Maximum number of iterations (default: 80000)
-  --power POWER         Power for learning rate policy (default: 0.9)
-  --lr-warmup-epochs LR_WARMUP_EPOCHS
-                        Number of warmup epochs (default: 1)
-  --warmup-start-lr WARMUP_START_LR
-                        Warmup starting learning rate (default: 1e-05)
-  --score-thres SCORE_THRES
-                        Score threshold (default: 0.7)
-  --epochs EPOCHS       Number of epochs for training (default: 100)
-  --backbone BACKBONE   Backbone architecture (default: resnet18)
-  --print-freq PRINT_FREQ
-                        Print frequency during training (default: 50)
-  --resume              Resume training from checkpoint (default: False)
-  --output-dir OUTPUT_DIR
-                        Folder for checkpoints and the final model (default: ./runs)
-  --init-weights INIT_WEIGHTS
-                        Start from these model weights (.pt), e.g. to fine-tune (default: None)
-```
-</details>
-
-Start training with default parameters:
+Each model's training recipe is in [config.py](config.py), chosen with `--backbone`. `--batch-size`, `--epochs` and `--lr-start` override it, and `python train.py --help` lists every option.
 
 ```bash
-python train.py --data-root /path/to/your/dataset
-```
+# ResNet18 with its default recipe
+python train.py --data-root /path/to/dataset
 
-Custom training example:
-
-```bash
+# ResNet34 with a different batch size and number of epochs
 python train.py --data-root /path/to/dataset --backbone resnet34 --batch-size 8 --epochs 200
 ```
 
-Checkpoints and the final model go to `--output-dir` (default `runs/`). `train.py` will not start if that folder already holds a final model, so earlier results are never overwritten. `--init-weights weights/resnet34.pt` starts from existing weights, for example to fine-tune.
+Checkpoints, the final model and `train.log` go to `--output-dir` (default `runs/`). `--init-weights weights/resnet34_v2.pt` starts from existing weights, for example to fine-tune.
+
+Several GPUs train one model with `torchrun`, where `--batch-size` is the total over all GPUs:
+
+```bash
+torchrun --standalone --nproc_per_node=2 train.py --data-root /path/to/dataset --backbone segformer_b2 --batch-size 16
+```
+
+If it hangs before the first step on GPUs attached to different CPUs, set `NCCL_P2P_DISABLE=1`.
+
+#### SegFormer
+
+SegFormer-B0 and SegFormer-B2 start from NVIDIA's ImageNet-pretrained MiT encoders. Download them from this repo's [release](https://github.com/yakhyo/face-parsing/releases/tag/weights) into `weights/`, where `train.py` loads them for `--backbone segformer_b0` and `segformer_b2`:
+
+```bash
+wget -P weights https://github.com/yakhyo/face-parsing/releases/download/weights/mit_b0.pt
+wget -P weights https://github.com/yakhyo/face-parsing/releases/download/weights/mit_b2.pt
+
+python train.py --data-root /path/to/dataset --backbone segformer_b0
+```
 
 ### PyTorch Inference
 
-PyTorch inference arguments:
+`--input` takes one image or a folder of images, and `--model` must match the weights:
 
-```
-usage: inference.py [-h] [--model {resnet18,resnet34}] [--weight WEIGHT] [--input INPUT]
-                    [--output OUTPUT]
-
-Face parsing inference
-
-options:
-  -h, --help            show this help message and exit
-  --model {resnet18,resnet34}
-                        model name, i.e resnet18, resnet34 (default: resnet18)
-  --weight WEIGHT       path to trained model, i.e resnet18/34 (default: ./weights/resnet18_v2.pt)
-  --input INPUT         path to an image or a folder of images (default: ./assets/inputs/)
-  --output OUTPUT       path to save model outputs (default: ./results)
-```
-
-PyTorch inference examples:
-
-Single image:
 ```bash
+# one image with ResNet18
 python inference.py --model resnet18 --weight ./weights/resnet18_v2.pt --input ./assets/inputs/woman_red_hair.jpg --output ./results
+
+# a folder of images with SegFormer-B2
+python inference.py --model segformer_b2 --weight ./weights/segformer_b2.pt --input ./assets/inputs --output ./results
 ```
 
-Batch processing:
+### LaPa Evaluation
+
+[LaPa](https://github.com/JDAI-CV/lapa-dataset) is a face parsing dataset that none of these models is trained on. Download and extract it, then evaluate on its 2,000 test images:
+
 ```bash
-python inference.py --model resnet18 --weight ./weights/resnet18_v2.pt --input ./assets/inputs --output ./results
+python lapa_evaluation.py --model resnet18 --weight ./weights/resnet18_v2.pt --data-root /path/to/LaPa
 ```
+
+Our 19 classes are mapped onto LaPa's 11, and only the inner face parts (brows, eyes, nose, lips and mouth) are scored. The results are in [Model Performance](#model-performance).
 
 ### ONNX Export
 
-Convert PyTorch models to ONNX format for cross-platform deployment:
-
-```
-usage: onnx_export.py [-h] [--model MODEL] [--weight WEIGHT]
-
-Export a face parsing model to ONNX
-
-options:
-  -h, --help       show this help message and exit
-  --model MODEL    model name, i.e resnet18, resnet34 (default: resnet18)
-  --weight WEIGHT  path to trained model, i.e resnet18/34 (default: ./weights/resnet18_v2.pt)
-```
-
-Export examples:
+The released weights already come as ONNX files. To convert weights you trained yourself:
 
 ```bash
-# Export ResNet18 model
-python onnx_export.py --model resnet18 --weight ./weights/resnet18_v2.pt
-
-# Export ResNet34 model
-python onnx_export.py --model resnet34 --weight ./weights/resnet34_v2.pt
+python onnx_export.py --model resnet18 --weight ./runs/resnet18.pt
 ```
 
-This will create an ONNX file in the same directory as the PyTorch model (e.g., `resnet18_v2.onnx`).
+This writes the ONNX file next to the PyTorch one (here `runs/resnet18.onnx`). All models have the same input and output (`input`: N×3×512×512, `output`: N×19×512×512).
 
 ### ONNX Inference
 
-ONNX inference arguments:
-
-```
-usage: onnx_inference.py [-h] --model MODEL [--input INPUT] [--output OUTPUT]
-
-Face Parsing ONNX Inference
-
-options:
-  -h, --help       show this help message and exit
-  --model MODEL    Path to ONNX model file
-  --input INPUT    Path to image or folder of images (default: ./assets/inputs/)
-  --output OUTPUT  Path to save results (default: ./results)
-```
-
-ONNX inference example:
+Any of the ONNX files runs with the same command:
 
 ```bash
 python onnx_inference.py --model ./weights/resnet18_v2.onnx --input ./assets/inputs --output ./results
-```
-
-## Project Structure
-
-```
-face-parsing/
-├── models/                 # Model architecture definitions
-│   ├── bisenet.py         # BiSeNet implementation
-│   └── resnet.py          # ResNet backbone implementations
-├── utils/                  # Utility modules
-│   ├── common.py          # Common utility functions
-│   ├── dataset.py         # Dataset loading and preprocessing
-│   ├── loss.py            # Loss function definitions
-│   ├── prepare_labels.py  # Label preparation utilities
-│   └── transform.py       # Image transformation functions
-├── assets/                 # Demo images and results
-│   ├── inputs/            # Sample input images
-│   └── results/           # Sample outputs and the demo animations
-├── weights/                # Model checkpoints (download separately)
-├── train.py               # Training script
-├── inference.py           # PyTorch inference script
-├── onnx_export.py         # PyTorch to ONNX conversion
-├── onnx_inference.py      # ONNX inference script
-├── download.sh            # Weight download script
-├── requirements.txt       # Python dependencies
-└── README.md              # This file
 ```
 
 ## Acknowledged By
@@ -325,7 +229,7 @@ face-parsing/
 
 ## License
 
-The code is licensed under the [MIT license](LICENSE). The released weights were trained on [CelebAMask-HQ](https://github.com/switchablenorms/CelebAMask-HQ), which is for non-commercial research purposes only.
+The code is under the [MIT license](LICENSE). The released weights were trained on [CelebAMask-HQ](https://github.com/switchablenorms/CelebAMask-HQ), which is for non-commercial research only, and the SegFormer weights also start from NVIDIA's MiT weights, which are for non-commercial use only ([NVIDIA Source Code License](https://github.com/NVlabs/SegFormer/blob/master/LICENSE)).
 
 ## Citation
 
@@ -343,6 +247,8 @@ The code is licensed under the [MIT license](LICENSE). The released weights were
 ## Reference
 
 The project is built on top of [face-parsing.PyTorch](https://github.com/zllrunning/face-parsing.PyTorch). Model architecture and training strategy have been re-written for better performance.
+
+The SegFormer models follow [SegFormer: Simple and Efficient Design for Semantic Segmentation with Transformers](https://arxiv.org/abs/2105.15203) (Xie et al., NeurIPS 2021).
 
 <!--
 ## Star History
