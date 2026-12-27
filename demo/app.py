@@ -27,6 +27,7 @@ ASSETS = Path(__file__).parent / 'assets'
 # file with a line for each run. Without it nothing is kept and the info box does not mention it
 UPLOADS = os.environ.get('FACE_PARSING_UPLOADS')
 USAGE_LOCK = Lock()
+PHOTO_LOCK = Lock()
 PHOTOS_NOTE = """
 <p>Uploaded photos may be kept for a while to check the results, then deleted. Examples are not saved.</p>
 """
@@ -200,6 +201,8 @@ def run(name, photo, request: gr.Request):
             if LAST_RUN.get(page) == key:
                 return gr.skip()
             LAST_RUN[page] = key
+    if UPLOADS:
+        keep_photo(photo)  # API photos too. A page's photo was stored when it was uploaded
     try:
         return parse(name, photo, key[1], request)
     except Exception:
@@ -256,12 +259,17 @@ SAMPLES = {digest(READ(gr.Image.data_model(path=str(path)))) for path in ASSETS.
 
 
 def keep_photo(photo):
-    """Store an uploaded photo."""
+    """Store a photo in today's folder, once. Examples are skipped."""
     if photo is None or (name := digest(photo)) in SAMPLES:
         return
-    folder = Path(UPLOADS, str(date.today()))
-    folder.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(photo).save(folder / f'{name}.jpg', quality=95)
+    try:
+        folder = Path(UPLOADS, str(date.today()))
+        folder.mkdir(parents=True, exist_ok=True)
+        with PHOTO_LOCK:  # the upload and the run of one photo can store it at the same moment
+            if not (folder / f'{name}.jpg').exists():
+                Image.fromarray(photo).save(folder / f'{name}.jpg', quality=95)
+    except OSError as error:  # the result is still shown
+        print(f'Photo {name} was not saved: {error}')
 
 
 def count(request, model, name, faces, device):
