@@ -1,0 +1,5 @@
+spaces
+torch==2.13.0
+torchvision==0.28.0
+transformers==5.27.1
+uniface[cpu]>=4.7.0

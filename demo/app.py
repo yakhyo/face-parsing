@@ -1,0 +1,218 @@
+# Copyright 2026 Yakhyokhuja Valikhujaev
+# Author: Yakhyokhuja Valikhujaev
+# GitHub: https://github.com/yakhyo
+
+"""Face parsing demo for Hugging Face Spaces: UniFace finds the faces, a SegFormer model splits each into its parts."""
+
+import hashlib
+import os
+from datetime import date
+from pathlib import Path
+
+import gradio as gr
+import numpy as np
+import spaces  # must come before torch
+import torch
+from PIL import Image
+from spaces.zero import ZeroGPUClientError
+from transformers import pipeline
+from uniface import SCRFD
+from uniface.constants import SCRFDWeights
+from uniface.draw import FACE_PARSING_COLORS, FACE_PARSING_LABELS
+
+ASSETS = Path(__file__).parent / 'assets'
+# A folder that outlives restarts, like a mounted bucket. Each day gets a folder with its uploaded photos. Without it
+# nothing is kept and the info box does not mention it
+UPLOADS = os.environ.get('FACE_PARSING_UPLOADS')
+PHOTOS_NOTE = """
+<p>Uploaded photos may be kept for a while to check the results, then deleted. Examples are not saved.</p>
+"""
+ABOUT = f"""
+<button type="button" aria-label="About this demo">i</button>
+<div><section>
+<strong>About this demo</strong>
+<p>SegFormer models that split a face into 19 classes. They are for non-commercial use only. Point at a name under the
+result to see that part alone.</p>
+{PHOTOS_NOTE if UPLOADS else ''}
+<p><a href="https://huggingface.co/collections/yakhyo/face-parsing-6b32025156fa5f01acc4ab43" target="_blank"
+rel="noopener">Models</a> ·
+<a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">Training code</a> ·
+<a href="https://github.com/yakhyo/uniface" target="_blank" rel="noopener">UniFace</a></p>
+</section></div>
+"""
+
+MODELS = {f'SegFormer-B{size}': f'yakhyo/face-parsing-segformer-b{size}' for size in (0, 1, 2)}
+CLOTH = FACE_PARSING_LABELS.index('cloth')
+NAMES = {
+    'l_brow': 'left brow',
+    'r_brow': 'right brow',
+    'l_eye': 'left eye',
+    'r_eye': 'right eye',
+    'eye_g': 'glasses',
+    'l_ear': 'left ear',
+    'r_ear': 'right ear',
+    'ear_r': 'earring',
+    'u_lip': 'upper lip',
+    'l_lip': 'lower lip',
+    'neck_l': 'necklace',
+    'cloth': 'clothing',
+}
+PARTS = [NAMES.get(label, label) for label in FACE_PARSING_LABELS]
+# Read as RGB, these are the colors of the pictures in the face-parsing repository
+COLORS = {part: '#{:02x}{:02x}{:02x}'.format(*color) for part, color in zip(PARTS, FACE_PARSING_COLORS, strict=True)}
+STRENGTH = 0.5  # of the colors over the photo
+MAX_FACES = 20
+MAX_SIDE = 1280  # larger photos are made smaller, the models see 512x512 anyway
+
+DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+PARSERS = {
+    (name, device): pipeline('image-segmentation', model=repo, device=device)
+    for name, repo in MODELS.items()
+    for device in {DEVICE, 'cpu'}
+}
+DETECTOR = SCRFD(model_name=SCRFDWeights.SCRFD_2_5G_KPS)
+
+# The header is the one of the UniFace demo.
+# Without the fullscreen rule, Gradio puts the colors of the enlarged result below the photo, outside the screen.
+# The hover rule stops it from fading the colors while the mouse is over the photo
+THEME = gr.themes.Default().set(block_info_text_color='*neutral_600')
+CSS = """
+#top { align-items: center }
+#top h2 { margin: 0 }
+#about .html-container { padding: 0; overflow: visible }
+#about { position: relative; flex: none; width: auto; min-width: 0 !important; overflow: visible !important }
+#about button { display: block; position: relative; width: 18px; height: 18px; border: 1px solid currentColor;
+    border-radius: 50%; font-size: 11px; line-height: 1; color: var(--block-info-text-color) }
+#about button::after { content: ''; position: absolute; inset: -8px }  /* easier to tap */
+#about button + div { display: none; position: absolute; z-index: 100; top: 100%; right: 0; padding-top: 8px }
+#about:is(:hover, :focus-within) button + div { display: block }
+#about section { width: min(290px, 80vw); padding: 12px 14px; border: 1px solid var(--border-color-primary);
+    border-radius: 8px; background: var(--background-fill-primary); box-shadow: var(--shadow-drop-lg);
+    font-size: var(--text-sm) }
+#about p { margin: 8px 0 0 }
+#about a { color: var(--link-text-color); text-decoration: underline }
+.result .image-container:hover .mask:not(.active, .inactive) { opacity: .85 }
+.result.fullscreen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+@media (max-width: 800px) {
+    fieldset { --checkbox-label-padding: 4px 8px; --checkbox-label-text-size: 13px; --checkbox-label-gap: 6px }
+    .photo { height: 260px !important }
+}
+"""
+# Room for the Hugging Face badge. It is here because Gradio changes rules for body inside @media in CSS
+HEAD = """
+<style>
+@media (min-width: 801px) { body:has(#huggingface-space-header) #about { margin-right: 320px !important } }
+@media (max-width: 800px) { body:has(#huggingface-space-header) #top { margin-top: 48px } }
+</style>
+"""
+TO_RESULT = """() => { if (innerWidth <= 800)
+    document.querySelector('.result')?.scrollIntoView({behavior: 'smooth', block: 'center'}) }"""
+
+
+def regions(faces, width, height):
+    """The part of the photo to parse for each face, wide enough for long hair."""
+    boxes = []
+    for x1, y1, x2, y2 in (face.bbox for face in faces):
+        dx, dy, top = (x2 - x1) * 0.6, (y2 - y1) * 0.6, (y2 - y1) * 0.7
+        boxes.append((int(max(x1 - dx, 0)), int(max(y1 - top, 0)), int(min(x2 + dx, width)), int(min(y2 + dy, height))))
+    return [box for box in boxes if box[0] < box[2] and box[1] < box[3]]  # a face box can lie outside the photo
+
+
+def segment(name, crops, device='cpu'):
+    """A map of class IDs for each crop."""
+    maps = []
+    for crop, found in zip(crops, PARSERS[name, device](crops), strict=True):
+        labels = np.zeros(crop.size[::-1], np.uint8)
+        for part in found:
+            labels[np.asarray(part['mask']) > 0] = FACE_PARSING_LABELS.index(part['label'])
+        maps.append(labels)
+    return maps
+
+
+@spaces.GPU(duration=15)
+def segment_on_gpu(name, crops):
+    return segment(name, crops, DEVICE)
+
+
+def run(name, photo):
+    """Parse every face in the photo. Returns the photo with one mask per part."""
+    if photo is None or name not in MODELS:
+        return None
+    image = Image.fromarray(photo)
+    image.thumbnail((MAX_SIDE, MAX_SIDE))
+    width, height = image.size
+
+    faces = DETECTOR.detect(np.asarray(image)[..., ::-1].copy(), max_num=MAX_FACES)
+    boxes = regions(faces, width, height)
+    if not boxes:
+        gr.Info('No faces found. Try a photo where the faces are larger or better lit.')
+        return image, []
+
+    x1, y1, x2, y2 = boxes[0]
+    portrait = len(boxes) == 1 and (x2 - x1) * (y2 - y1) > 0.5 * width * height
+    if portrait:
+        boxes = [(0, 0, width, height)]
+
+    crops = [image.crop(box) for box in boxes]
+    try:
+        parts = segment_on_gpu(name, crops)
+    except ZeroGPUClientError as error:  # a visitor gets only a few GPU runs a day, the CPU is slower but always there
+        print(f'Using the CPU: {error}')
+        parts = segment(name, crops)
+
+    labels = np.zeros((height, width), np.uint8)
+    for (x1, y1, x2, y2), part in zip(boxes, parts, strict=True):
+        if not portrait:  # clothing would end in a straight line at the edge of the crop
+            part[part == CLOTH] = 0
+        np.copyto(labels[y1:y2, x1:x2], part, where=part > 0)
+
+    found = [int(i) for i in np.unique(labels) if i]
+    return image, [((labels == i) * STRENGTH, PARTS[i]) for i in found]
+
+
+def digest(photo):
+    """Name of a photo's file, made from its pixels, so the same photo is stored once a day."""
+    return hashlib.sha256(photo.tobytes()).hexdigest()[:32]
+
+
+# Example photos are never stored. They are read the way Gradio reads a photo, so the names match
+READ = gr.Image(type='numpy', render=False).preprocess
+SAMPLES = {digest(READ(gr.Image.data_model(path=str(path)))) for path in ASSETS.glob('*.jpg')} if UPLOADS else set()
+
+
+def keep_photo(photo):
+    """Store an uploaded photo."""
+    if photo is None or (name := digest(photo)) in SAMPLES:
+        return
+    folder = Path(UPLOADS, str(date.today()))
+    folder.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(photo).save(folder / f'{name}.jpg', quality=95)
+
+
+# Gradio's own copies of uploaded photos are deleted after an hour
+with gr.Blocks(title='Face Parsing', fill_width=True, delete_cache=(3600, 3600)) as demo:
+    with gr.Row(elem_id='top'):
+        gr.Markdown('## Face Parsing')
+        gr.HTML(ABOUT, elem_id='about', apply_default_css=False)
+    model = gr.Radio(
+        [(name[-2:], name) for name in MODELS],
+        value='SegFormer-B0',
+        info='SegFormer size: B0 is the fastest, B2 is the most accurate',
+        show_label=False,
+        container=False,
+    )
+    with gr.Row():
+        with gr.Column():
+            photo = gr.Image(label='Photo', type='numpy', height=480, elem_classes='photo')
+            names = ('woman_red_hair', 'man_glasses', 'woman_earrings', 'man_beard', 'woman_curly_hair')
+            samples = [str(ASSETS / f'{name}.jpg') for name in names]
+            gr.Examples(samples, photo, label='Examples').dataset.click(None, None, None, js=TO_RESULT)
+        result = gr.AnnotatedImage(label='Result', height=480, color_map=COLORS, elem_classes='result')
+    photo.upload(None, None, None, js=TO_RESULT)
+    if UPLOADS:  # files, the camera and pasted photos. Examples are not uploads
+        photo.upload(keep_photo, photo, show_progress='hidden')
+    gr.on([photo.change, model.change], run, [model, photo], result, trigger_mode='always_last')
+    demo.load(lambda: samples[0], None, photo)  # open with a result instead of an empty page
+
+if __name__ == '__main__':
+    demo.launch(theme=THEME, css=CSS, head=HEAD, footer_links=[])
