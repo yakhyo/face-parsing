@@ -5,9 +5,11 @@
 """Face parsing demo for Hugging Face Spaces: UniFace finds the faces, a SegFormer model splits each into its parts."""
 
 import hashlib
+import json
 import os
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
+from threading import Lock
 
 import gradio as gr
 import numpy as np
@@ -21,9 +23,10 @@ from uniface.constants import SCRFDWeights
 from uniface.draw import FACE_PARSING_COLORS, FACE_PARSING_LABELS
 
 ASSETS = Path(__file__).parent / 'assets'
-# A folder that outlives restarts, like a mounted bucket. Each day gets a folder with its uploaded photos. Without it
-# nothing is kept and the info box does not mention it
+# A folder that outlives restarts, like a mounted bucket. Each day gets a folder with its uploaded photos and a usage
+# file with a line for each run. Without it nothing is kept and the info box does not mention it
 UPLOADS = os.environ.get('FACE_PARSING_UPLOADS')
+USAGE_LOCK = Lock()
 PHOTOS_NOTE = """
 <p>Uploaded photos may be kept for a while to check the results, then deleted. Examples are not saved.</p>
 """
@@ -86,12 +89,14 @@ PARSERS = {
 }
 DETECTOR = SCRFD(model_name=SCRFDWeights.SCRFD_2_5G_KPS)
 
-# The header is the one of the UniFace demo.
+# The header is the one of the UniFace demo. Gradio has no switch, so the Dark checkbox is drawn as one.
+# A backslash at the end of a line joins it with the next, so the icons stay one line in the CSS.
 # Without the fullscreen rule, Gradio puts the colors of the enlarged result below the photo, outside the screen.
 # The hover rule stops it from fading the colors while the mouse is over the photo
 THEME = gr.themes.Default().set(block_info_text_color='*neutral_600')
 CSS = """
 #top { align-items: center }
+#dark .block { padding: 4px 0; border: 0; background: none }
 #title .html-container, #about .html-container { padding: 0; overflow: visible }
 #title h2 { margin: 0; font-size: var(--text-xl); font-weight: 600; line-height: 1.3 }
 #title a { color: inherit; text-decoration: none }
@@ -110,6 +115,19 @@ CSS = """
     font-size: var(--text-sm) }
 #about p { margin: 8px 0 0 }
 #about a { color: var(--link-text-color); text-decoration: underline }
+#dark span { position: absolute; clip-path: inset(50%) }
+#dark input { width: 40px; height: 22px; padding: 1px; border: 1px solid #a1a1aa80; border-radius: 11px;
+    background: #a1a1aa30 }
+#dark input::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%;
+    background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' \
+fill='none' stroke='%2352525b' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M8 12a4 4 0 1 0 8 0 4 4 0 1 \
+0-8 0M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 \
+1.4'/%3E%3C/svg%3E") center / 11px no-repeat }
+#dark input:checked::before { margin-left: 18px; background-color: black; background-size: 10px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' \
+fill='white' stroke='white' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 3a6 6 0 0 0 9 9 9 9 0 1 \
+1-9-9Z'/%3E%3C/svg%3E") }
+html:has(body.dark) { color-scheme: dark }
 .result .image-container:hover .mask:not(.active, .inactive) { opacity: .85 }
 .result.fullscreen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
 @media (max-width: 800px) {
@@ -153,7 +171,7 @@ def segment_on_gpu(name, crops):
     return segment(name, crops, DEVICE)
 
 
-def run(name, photo):
+def run(name, photo, request: gr.Request):
     """Parse every face in the photo. Returns the photo with one mask per part."""
     if photo is None or name not in MODELS:
         return None
@@ -164,6 +182,7 @@ def run(name, photo):
     faces = DETECTOR.detect(np.asarray(image)[..., ::-1].copy(), max_num=MAX_FACES)
     boxes = regions(faces, width, height)
     if not boxes:
+        count(request, name, photo, 0, None)
         gr.Info('No faces found. Try a photo where the faces are larger or better lit.')
         return image, []
 
@@ -173,11 +192,14 @@ def run(name, photo):
         boxes = [(0, 0, width, height)]
 
     crops = [image.crop(box) for box in boxes]
+    device = 'gpu' if DEVICE == 'cuda' else 'cpu'
     try:
         parts = segment_on_gpu(name, crops)
     except ZeroGPUClientError as error:  # a visitor gets only a few GPU runs a day, the CPU is slower but always there
         print(f'Using the CPU: {error}')
         parts = segment(name, crops)
+        device = 'cpu'
+    count(request, name, photo, len(crops), device)
 
     labels = np.zeros((height, width), np.uint8)
     for (x1, y1, x2, y2), part in zip(boxes, parts, strict=True):
@@ -208,11 +230,40 @@ def keep_photo(photo):
     Image.fromarray(photo).save(folder / f'{name}.jpg', quality=95)
 
 
+def count(request, model, photo, faces, device):
+    """Add a line about one run to today's usage file. A photo that is not an example gets the name of its file."""
+    if not UPLOADS:
+        return
+    name = digest(photo)
+    line = {
+        'time': datetime.now(UTC).isoformat(timespec='seconds'),
+        # app is this page, api is gradio_client or another client, mcp is an MCP client
+        'source': request.headers.get('x-gradio-user', 'other'),
+        'model': model,
+        'example': name in SAMPLES,
+        'faces': faces,
+        'device': device,
+    }
+    if name not in SAMPLES:
+        line['photo'] = name
+    try:
+        folder = Path(UPLOADS, str(date.today()))
+        folder.mkdir(parents=True, exist_ok=True)
+        with USAGE_LOCK, open(folder / 'usage.jsonl', 'a') as file:
+            file.write(json.dumps(line) + '\n')
+    except OSError as error:  # the result is still shown
+        print(f'Usage not saved: {error}')
+
+
 # Gradio's own copies of uploaded photos are deleted after an hour
 with gr.Blocks(title='Face Parsing', fill_width=True, delete_cache=(3600, 3600)) as demo:
     with gr.Row(elem_id='top'):
         gr.HTML(TITLE, elem_id='title', apply_default_css=False)
+        with gr.Column(scale=0, min_width=40, elem_id='dark'):
+            dark = gr.Checkbox(label='Dark', container=False)
         gr.HTML(ABOUT, elem_id='about', apply_default_css=False)
+        dark.input(None, dark, js="(on) => { document.body.classList.toggle('dark', on) }")
+        demo.load(None, None, dark, js="() => document.body.classList.contains('dark')")
     model = gr.Radio(
         [(name[-2:], name) for name in MODELS],
         value='SegFormer-B0',

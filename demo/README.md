@@ -1,7 +1,7 @@
 ---
 title: Face Parsing
-colorFrom: red
-colorTo: yellow
+colorFrom: purple
+colorTo: pink
 sdk: gradio
 sdk_version: 6.34.0
 python_version: "3.12"
