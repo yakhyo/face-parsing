@@ -39,10 +39,19 @@ GITHUB_ICON = """<svg viewBox="0 0 16 16" aria-hidden="true">
 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55 -2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82
 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8
 8-8Z"/></svg>"""
+# The star from Octicons
+STAR_ICON = """<svg viewBox="0 0 16 16" aria-hidden="true">
+<path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719
+4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1
+.416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Zm0 2.445L6.615 5.5a.75.75 0 0 1-.564.41l-3.097.45 2.24 2.184a.75.75 0 0
+1 .216.664l-.528 3.084 2.769-1.456a.75.75 0 0 1 .698 0l2.77 1.456-.53-3.084a.75.75 0 0 1
+.216-.664l2.24-2.183-3.096-.45a.75.75 0 0 1-.564-.41L8 2.694Z"/></svg>"""
 TITLE = f"""
-<h2><a href="https://github.com/yakhyo" target="_blank" rel="noopener">Face Parsing</a></h2>
-<a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">
+<h2><a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">Face Parsing</a></h2>
+<div class="repo"><a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">
 {GITHUB_ICON}github.com/yakhyo/face-parsing</a>
+<a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">{STAR_ICON}
+If this demo helps you, a star on GitHub helps others find it.</a></div>
 """
 ABOUT = f"""
 <button type="button" aria-label="About this demo">i</button>
@@ -101,8 +110,10 @@ CSS = """
 #title h2 { margin: 0; font-size: var(--text-xl); font-weight: 600; line-height: 1.3 }
 #title a { color: inherit; text-decoration: none }
 #title a:hover { text-decoration: underline }
-#title h2 + a { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font-size: var(--text-sm);
-    color: var(--block-info-text-color) }
+#title .repo { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; font-size: var(--text-sm);
+    line-height: 20px; color: var(--block-info-text-color) }
+#title .repo a { display: inline-flex; align-items: flex-start; gap: 6px }
+#title .repo svg { flex: none; margin-top: 3px }  /* in the middle of the first line */
 #title svg { width: 14px; height: 14px }
 #about { position: relative; flex: none; width: auto; min-width: 0 !important; overflow: visible !important }
 #about button { display: block; position: relative; width: 18px; height: 18px; border: 1px solid currentColor;
