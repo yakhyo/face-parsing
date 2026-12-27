@@ -139,9 +139,9 @@ CSS = """
     font-size: var(--text-sm); border: 1px solid var(--border-color-primary); color: inherit; text-decoration: none }
 #star a:hover { border-color: var(--color-accent) }
 #star svg { width: 14px; height: 14px; color: var(--color-accent) }
-.detector { border: 0 !important; background: none; overflow: visible !important }  /* box the list without its label */
-.detector .wrap-inner { padding: 3px 12px; border: 1px solid var(--border-color-primary); border-radius: 8px;
-    background: var(--background-fill-primary) }
+.detector { border: 0 !important; background: none !important; overflow: visible !important }
+.detector .wrap-inner { padding: 2.5px 12px !important; border: 1px solid var(--checkbox-label-border-color);
+    border-radius: var(--radius-sm); background: var(--checkbox-label-background-fill) }  /* as tall as the buttons */
 #dark span { position: absolute; clip-path: inset(50%) }
 #dark input { width: 40px; height: 22px; padding: 1px; border: 1px solid #a1a1aa80; border-radius: 11px;
     background: #a1a1aa30 }
