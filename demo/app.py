@@ -18,7 +18,7 @@ import torch
 from PIL import Image
 from spaces.zero import ZeroGPUClientError
 from transformers import pipeline
-from uniface import SCRFD
+from uniface import SCRFD, RetinaFace
 from uniface.constants import SCRFDWeights
 from uniface.draw import FACE_PARSING_COLORS, FACE_PARSING_LABELS
 
@@ -96,7 +96,7 @@ PARSERS = {
     for name, repo in MODELS.items()
     for device in {DEVICE, 'cpu'}
 }
-DETECTOR = SCRFD(model_name=SCRFDWeights.SCRFD_2_5G_KPS)
+DETECTORS = {'SCRFD': SCRFD(model_name=SCRFDWeights.SCRFD_2_5G_KPS), 'RetinaFace': RetinaFace()}
 
 # The header is the one of the UniFace demo. Gradio has no switch, so the Dark checkbox is drawn as one.
 # A backslash at the end of a line joins it with the next, so the icons stay one line in the CSS.
@@ -195,16 +195,16 @@ def segment_on_gpu(name, crops):
 
 # Gradio's Image sends two change events for one upload, and on the Space both run at the same time. So a page's repeat
 # of its last run is skipped, which is noted before the work starts. API calls always run
-LAST_RUN = {}  # page session -> (model, photo name)
+LAST_RUN = {}  # page session -> (model, detector, photo name)
 LAST_RUN_LOCK = Lock()
 
 
-def run(name, photo, request: gr.Request):
+def run(name, photo, detector, request: gr.Request):
     """Parse every face in the photo, once for each upload. Returns the photo with one mask per part."""
-    if photo is None or name not in MODELS:
+    if photo is None or name not in MODELS or detector not in DETECTORS:
         LAST_RUN.pop(request.session_hash, None)  # the same photo uploaded again after clearing runs again
         return None
-    key = (name, digest(photo))
+    key = (name, detector, digest(photo))
     page = request.session_hash if request.headers.get('x-gradio-user') == 'app' else None
     if page:
         with LAST_RUN_LOCK:
@@ -214,23 +214,24 @@ def run(name, photo, request: gr.Request):
     if UPLOADS:
         keep_photo(photo)  # API photos too. A page's photo was stored when it was uploaded
     try:
-        return parse(name, photo, key[1], request)
+        return parse(name, photo, detector, key[2], request)
     except Exception:
         LAST_RUN.pop(page, None)  # so the same photo can be tried again
         raise
 
 
-def parse(name, photo, photo_name, request):
+def parse(name, photo, detector, photo_name, request):
     """Parse every face in the photo. Returns the photo with one mask per part."""
     image = Image.fromarray(photo)
     image.thumbnail((MAX_SIDE, MAX_SIDE))
     width, height = image.size
 
-    faces = DETECTOR.detect(np.asarray(image)[..., ::-1].copy(), max_num=MAX_FACES)
+    faces = DETECTORS[detector].detect(np.asarray(image)[..., ::-1].copy(), max_num=MAX_FACES)
     boxes = regions(faces, width, height)
     if not boxes:
-        count(request, name, photo_name, 0, None)
-        gr.Info('No faces found. Try a photo where the faces are larger or better lit.')
+        count(request, name, detector, photo_name, 0, None)
+        other = next(option for option in DETECTORS if option != detector)
+        gr.Info(f'{detector} found no faces. Try {other}, or a photo where the whole face is visible and well lit.')
         return image, []
 
     x1, y1, x2, y2 = boxes[0]
@@ -246,7 +247,7 @@ def parse(name, photo, photo_name, request):
         print(f'Using the CPU: {error}')
         parts = segment(name, crops)
         device = 'cpu'
-    count(request, name, photo_name, len(crops), device)
+    count(request, name, detector, photo_name, len(crops), device)
 
     labels = np.zeros((height, width), np.uint8)
     for (x1, y1, x2, y2), part in zip(boxes, parts, strict=True):
@@ -282,7 +283,7 @@ def keep_photo(photo):
         print(f'Photo {name} was not saved: {error}')
 
 
-def count(request, model, name, faces, device):
+def count(request, model, detector, name, faces, device):
     """Add a line about one run to today's usage file. A photo that is not an example gets the name of its file."""
     if not UPLOADS:
         return
@@ -291,6 +292,7 @@ def count(request, model, name, faces, device):
         # app is this page, api is gradio_client or another client, mcp is an MCP client
         'source': request.headers.get('x-gradio-user', 'other'),
         'model': model,
+        'detector': detector,
         'example': name in SAMPLES,
         'faces': faces,
         'device': device,
@@ -316,13 +318,25 @@ with gr.Blocks(title='Face Parsing', fill_width=True, delete_cache=(3600, 3600))
         gr.HTML(ABOUT, elem_id='about', apply_default_css=False)
         dark.input(None, dark, js="(on) => { document.body.classList.toggle('dark', on) }")
         demo.load(None, None, dark, js="() => document.body.classList.contains('dark')")
-    model = gr.Radio(
-        [(name[-2:], name) for name in MODELS],
-        value='SegFormer-B0',
-        info='SegFormer size: B0 is the fastest, B2 is the most accurate',
-        show_label=False,
-        container=False,
-    )
+    with gr.Row():  # on the left, the messages at the top right would cover them
+        model = gr.Radio(
+            [(name[-2:], name) for name in MODELS],
+            value='SegFormer-B0',
+            info='SegFormer size: B0 is the fastest, B2 is the most accurate',
+            show_label=False,
+            container=False,
+            scale=0,
+            min_width=320,
+        )
+        detector = gr.Radio(
+            list(DETECTORS),
+            value='SCRFD',
+            info='Face detector: try RetinaFace if SCRFD misses a face',
+            show_label=False,
+            container=False,
+            scale=0,
+            min_width=320,
+        )
     with gr.Row():
         with gr.Column():
             photo = gr.Image(label='Photo', type='numpy', height=480, elem_classes='photo')
@@ -333,7 +347,9 @@ with gr.Blocks(title='Face Parsing', fill_width=True, delete_cache=(3600, 3600))
     photo.upload(None, None, None, js=TO_RESULT)
     if UPLOADS:  # files, the camera and pasted photos. Examples are not uploads
         photo.upload(keep_photo, photo, show_progress='hidden')
-    gr.on([photo.change, model.change], run, [model, photo], result, trigger_mode='always_last')
+    gr.on(
+        [photo.change, model.change, detector.change], run, [model, photo, detector], result, trigger_mode='always_last'
+    )
     demo.load(lambda: samples[0], None, photo)  # open with a result instead of an empty page
 
 if __name__ == '__main__':
