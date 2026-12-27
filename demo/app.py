@@ -40,19 +40,18 @@ GITHUB_ICON = """<svg viewBox="0 0 16 16" aria-hidden="true">
 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55 -2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82
 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8
 8-8Z"/></svg>"""
-# The star from Octicons
-STAR_ICON = """<svg viewBox="0 0 16 16" aria-hidden="true">
-<path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719
-4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1
-.416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Zm0 2.445L6.615 5.5a.75.75 0 0 1-.564.41l-3.097.45 2.24 2.184a.75.75 0 0
-1 .216.664l-.528 3.084 2.769-1.456a.75.75 0 0 1 .698 0l2.77 1.456-.53-3.084a.75.75 0 0 1
-.216-.664l2.24-2.183-3.096-.45a.75.75 0 0 1-.564-.41L8 2.694Z"/></svg>"""
+# The filled star from Octicons
+STAR = """
+<a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">
+<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882
+3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0
+1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>
+<span>Star<span> on GitHub</span></span></a>
+"""
 TITLE = f"""
 <h2><a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">Face Parsing</a></h2>
 <div class="repo"><a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">
-{GITHUB_ICON}github.com/yakhyo/face-parsing</a>
-<a href="https://github.com/yakhyo/face-parsing" target="_blank" rel="noopener">{STAR_ICON}
-If this demo helps you, a star on GitHub helps others find it.</a></div>
+{GITHUB_ICON}github.com/yakhyo/face-parsing</a></div>
 """
 ABOUT = f"""
 <button type="button" aria-label="About this demo">i</button>
@@ -127,6 +126,12 @@ CSS = """
     font-size: var(--text-sm) }
 #about p { margin: 8px 0 0 }
 #about a { color: var(--link-text-color); text-decoration: underline }
+#star { flex: none; width: auto; min-width: 0 !important }
+#star .html-container { padding: 0 }
+#star a { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px;
+    font-size: var(--text-sm); border: 1px solid var(--border-color-primary); color: inherit; text-decoration: none }
+#star a:hover { border-color: var(--color-accent) }
+#star svg { width: 14px; height: 14px; color: var(--color-accent) }
 #dark span { position: absolute; clip-path: inset(50%) }
 #dark input { width: 40px; height: 22px; padding: 1px; border: 1px solid #a1a1aa80; border-radius: 11px;
     background: #a1a1aa30 }
@@ -145,7 +150,12 @@ html:has(body.dark) { color-scheme: dark }
 @media (max-width: 800px) {
     fieldset { --checkbox-label-padding: 4px 8px; --checkbox-label-text-size: 13px; --checkbox-label-gap: 6px }
     .photo { height: 260px !important }
+    #top { position: relative; align-items: flex-start }
+    #about { margin-top: 6px }
+    #title .repo { margin-top: 10px }  /* room for the star button, which is on the right of this line */
+    #star { position: absolute; right: 0; bottom: -3px }
 }
+@media (max-width: 374px) { #star span span { display: none } }
 """
 # Room for the Hugging Face badge. It is here because Gradio changes rules for body inside @media in CSS
 HEAD = """
@@ -300,6 +310,7 @@ def count(request, model, name, faces, device):
 with gr.Blocks(title='Face Parsing', fill_width=True, delete_cache=(3600, 3600)) as demo:
     with gr.Row(elem_id='top'):
         gr.HTML(TITLE, elem_id='title', apply_default_css=False)
+        gr.HTML(STAR, elem_id='star', apply_default_css=False)
         with gr.Column(scale=0, min_width=40, elem_id='dark'):
             dark = gr.Checkbox(label='Dark', container=False)
         gr.HTML(ABOUT, elem_id='about', apply_default_css=False)
