@@ -182,10 +182,20 @@ def segment_on_gpu(name, crops):
     return segment(name, crops, DEVICE)
 
 
+# Gradio's Image sends two change events for one upload, so a page's repeat of its last run is skipped.
+# API calls always run
+LAST_RUN = {}  # page session -> (model, photo name)
+
+
 def run(name, photo, request: gr.Request):
     """Parse every face in the photo. Returns the photo with one mask per part."""
     if photo is None or name not in MODELS:
+        LAST_RUN.pop(request.session_hash, None)  # the same photo uploaded again after clearing runs again
         return None
+    key = (name, digest(photo))
+    page = request.session_hash if request.headers.get('x-gradio-user') == 'app' else None
+    if page and LAST_RUN.get(page) == key:
+        return gr.skip()
     image = Image.fromarray(photo)
     image.thumbnail((MAX_SIDE, MAX_SIDE))
     width, height = image.size
@@ -193,7 +203,9 @@ def run(name, photo, request: gr.Request):
     faces = DETECTOR.detect(np.asarray(image)[..., ::-1].copy(), max_num=MAX_FACES)
     boxes = regions(faces, width, height)
     if not boxes:
-        count(request, name, photo, 0, None)
+        count(request, name, key[1], 0, None)
+        if page:
+            LAST_RUN[page] = key
         gr.Info('No faces found. Try a photo where the faces are larger or better lit.')
         return image, []
 
@@ -210,7 +222,7 @@ def run(name, photo, request: gr.Request):
         print(f'Using the CPU: {error}')
         parts = segment(name, crops)
         device = 'cpu'
-    count(request, name, photo, len(crops), device)
+    count(request, name, key[1], len(crops), device)
 
     labels = np.zeros((height, width), np.uint8)
     for (x1, y1, x2, y2), part in zip(boxes, parts, strict=True):
@@ -219,6 +231,8 @@ def run(name, photo, request: gr.Request):
         np.copyto(labels[y1:y2, x1:x2], part, where=part > 0)
 
     found = [int(i) for i in np.unique(labels) if i]
+    if page:
+        LAST_RUN[page] = key
     return image, [((labels == i) * STRENGTH, PARTS[i]) for i in found]
 
 
@@ -241,11 +255,10 @@ def keep_photo(photo):
     Image.fromarray(photo).save(folder / f'{name}.jpg', quality=95)
 
 
-def count(request, model, photo, faces, device):
+def count(request, model, name, faces, device):
     """Add a line about one run to today's usage file. A photo that is not an example gets the name of its file."""
     if not UPLOADS:
         return
-    name = digest(photo)
     line = {
         'time': datetime.now(UTC).isoformat(timespec='seconds'),
         # app is this page, api is gradio_client or another client, mcp is an MCP client
