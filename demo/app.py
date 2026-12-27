@@ -182,20 +182,33 @@ def segment_on_gpu(name, crops):
     return segment(name, crops, DEVICE)
 
 
-# Gradio's Image sends two change events for one upload, so a page's repeat of its last run is skipped.
-# API calls always run
+# Gradio's Image sends two change events for one upload, and on the Space both run at the same time. So a page's repeat
+# of its last run is skipped, which is noted before the work starts. API calls always run
 LAST_RUN = {}  # page session -> (model, photo name)
+LAST_RUN_LOCK = Lock()
 
 
 def run(name, photo, request: gr.Request):
-    """Parse every face in the photo. Returns the photo with one mask per part."""
+    """Parse every face in the photo, once for each upload. Returns the photo with one mask per part."""
     if photo is None or name not in MODELS:
         LAST_RUN.pop(request.session_hash, None)  # the same photo uploaded again after clearing runs again
         return None
     key = (name, digest(photo))
     page = request.session_hash if request.headers.get('x-gradio-user') == 'app' else None
-    if page and LAST_RUN.get(page) == key:
-        return gr.skip()
+    if page:
+        with LAST_RUN_LOCK:
+            if LAST_RUN.get(page) == key:
+                return gr.skip()
+            LAST_RUN[page] = key
+    try:
+        return parse(name, photo, key[1], request)
+    except Exception:
+        LAST_RUN.pop(page, None)  # so the same photo can be tried again
+        raise
+
+
+def parse(name, photo, photo_name, request):
+    """Parse every face in the photo. Returns the photo with one mask per part."""
     image = Image.fromarray(photo)
     image.thumbnail((MAX_SIDE, MAX_SIDE))
     width, height = image.size
@@ -203,9 +216,7 @@ def run(name, photo, request: gr.Request):
     faces = DETECTOR.detect(np.asarray(image)[..., ::-1].copy(), max_num=MAX_FACES)
     boxes = regions(faces, width, height)
     if not boxes:
-        count(request, name, key[1], 0, None)
-        if page:
-            LAST_RUN[page] = key
+        count(request, name, photo_name, 0, None)
         gr.Info('No faces found. Try a photo where the faces are larger or better lit.')
         return image, []
 
@@ -222,7 +233,7 @@ def run(name, photo, request: gr.Request):
         print(f'Using the CPU: {error}')
         parts = segment(name, crops)
         device = 'cpu'
-    count(request, name, key[1], len(crops), device)
+    count(request, name, photo_name, len(crops), device)
 
     labels = np.zeros((height, width), np.uint8)
     for (x1, y1, x2, y2), part in zip(boxes, parts, strict=True):
@@ -231,8 +242,6 @@ def run(name, photo, request: gr.Request):
         np.copyto(labels[y1:y2, x1:x2], part, where=part > 0)
 
     found = [int(i) for i in np.unique(labels) if i]
-    if page:
-        LAST_RUN[page] = key
     return image, [((labels == i) * STRENGTH, PARTS[i]) for i in found]
 
 
