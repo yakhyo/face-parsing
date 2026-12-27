@@ -19,7 +19,7 @@ from PIL import Image
 from spaces.zero import ZeroGPUClientError
 from transformers import pipeline
 from uniface import SCRFD, RetinaFace
-from uniface.constants import SCRFDWeights
+from uniface.constants import RetinaFaceWeights, SCRFDWeights
 from uniface.draw import FACE_PARSING_COLORS, FACE_PARSING_LABELS
 
 ASSETS = Path(__file__).parent / 'assets'
@@ -57,8 +57,8 @@ ABOUT = f"""
 <button type="button" aria-label="About this demo">i</button>
 <div><section>
 <strong>About this demo</strong>
-<p>SegFormer models that split a face into 19 classes. They are for non-commercial use only. Point at a name under the
-result to see that part alone.</p>
+<p>A detector finds the faces, then a SegFormer model splits each one into 19 classes. The SegFormer models are for
+non-commercial use only. Point at a name under the result to see that part alone.</p>
 {PHOTOS_NOTE if UPLOADS else ''}
 <p><a href="https://huggingface.co/collections/yakhyo/face-parsing-6b32025156fa5f01acc4ab43" target="_blank"
 rel="noopener">Models</a> ·
@@ -96,7 +96,14 @@ PARSERS = {
     for name, repo in MODELS.items()
     for device in {DEVICE, 'cpu'}
 }
-DETECTORS = {'SCRFD': SCRFD(model_name=SCRFDWeights.SCRFD_2_5G_KPS), 'RetinaFace': RetinaFace()}
+# Name -> model, weights and what the list says about it
+DETECTORS = {
+    'SCRFD 2.5G': (SCRFD, SCRFDWeights.SCRFD_2_5G_KPS, 'fastest'),
+    'SCRFD 10G': (SCRFD, SCRFDWeights.SCRFD_10G_KPS, 'more accurate'),
+    'RetinaFace MobileNetV2': (RetinaFace, RetinaFaceWeights.MNET_V2, 'good for close-ups'),
+    'RetinaFace ResNet34': (RetinaFace, RetinaFaceWeights.RESNET34, 'best for close-ups, slower'),
+}
+LOADED = {name: cls(model_name=weights) for name, (cls, weights, _) in DETECTORS.items()}
 
 # The header is the one of the UniFace demo. Gradio has no switch, so the Dark checkbox is drawn as one.
 # A backslash at the end of a line joins it with the next, so the icons stay one line in the CSS.
@@ -132,6 +139,9 @@ CSS = """
     font-size: var(--text-sm); border: 1px solid var(--border-color-primary); color: inherit; text-decoration: none }
 #star a:hover { border-color: var(--color-accent) }
 #star svg { width: 14px; height: 14px; color: var(--color-accent) }
+.detector { border: 0 !important; background: none; overflow: visible !important }  /* box the list without its label */
+.detector .wrap-inner { padding: 3px 12px; border: 1px solid var(--border-color-primary); border-radius: 8px;
+    background: var(--background-fill-primary) }
 #dark span { position: absolute; clip-path: inset(50%) }
 #dark input { width: 40px; height: 22px; padding: 1px; border: 1px solid #a1a1aa80; border-radius: 11px;
     background: #a1a1aa30 }
@@ -149,6 +159,7 @@ html:has(body.dark) { color-scheme: dark }
 .result.fullscreen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
 @media (max-width: 800px) {
     fieldset { --checkbox-label-padding: 4px 8px; --checkbox-label-text-size: 13px; --checkbox-label-gap: 6px }
+    .detector { flex-grow: 1 !important }
     .photo { height: 260px !important }
     #top { position: relative; align-items: flex-start }
     #about { margin-top: 6px }
@@ -226,12 +237,14 @@ def parse(name, photo, detector, photo_name, request):
     image.thumbnail((MAX_SIDE, MAX_SIDE))
     width, height = image.size
 
-    faces = DETECTORS[detector].detect(np.asarray(image)[..., ::-1].copy(), max_num=MAX_FACES)
+    faces = LOADED[detector].detect(np.asarray(image)[..., ::-1].copy(), max_num=MAX_FACES)
     boxes = regions(faces, width, height)
     if not boxes:
         count(request, name, detector, photo_name, 0, None)
-        other = next(option for option in DETECTORS if option != detector)
-        gr.Info(f'{detector} found no faces. Try {other}, or a photo where the whole face is visible and well lit.')
+        gr.Info(
+            f'{detector} found no faces. Try another face detector, or a photo where the whole face is visible and '
+            'well lit.'
+        )
         return image, []
 
     x1, y1, x2, y2 = boxes[0]
@@ -328,14 +341,16 @@ with gr.Blocks(title='Face Parsing', fill_width=True, delete_cache=(3600, 3600))
             scale=0,
             min_width=320,
         )
-        detector = gr.Radio(
-            list(DETECTORS),
-            value='SCRFD',
-            info='Face detector: try RetinaFace if SCRFD misses a face',
+        detector = gr.Dropdown(
+            [(f'{name} ({note})', name) for name, (*_, note) in DETECTORS.items()],
+            value='SCRFD 2.5G',
+            info='Face detector: try another one if a face is missed',
             show_label=False,
             container=False,
+            filterable=False,
             scale=0,
             min_width=320,
+            elem_classes='detector',
         )
     with gr.Row():
         with gr.Column():
